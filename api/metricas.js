@@ -1954,8 +1954,8 @@ async function cargarBanco(req, res) {
   const { texto } = req.body || {};
   if (typeof texto !== "string" || !texto.trim()) return res.status(400).json({ error: "texto del extracto requerido" });
   if (texto.length > 8_000_000) return res.status(400).json({ error: "archivo demasiado grande" });
-  let filas, saldoGal;
-  try { const r = parsearGalicia(texto); filas = r.filas; saldoGal = r.saldo; }
+  let filas, saldoGal, pendientes;
+  try { const r = parsearGalicia(texto); filas = r.filas; saldoGal = r.saldo; pendientes = r.pendientes; }
   catch (e) { return res.status(400).json({ error: e.message }); }
   const sql = neon(process.env.DATABASE_URL);
   if (saldoGal) {
@@ -1978,7 +1978,14 @@ async function cargarBanco(req, res) {
       ON CONFLICT (id) DO NOTHING RETURNING id`;
     nuevas += r.length;
   }
-  return res.status(200).json({ ok: true, recibidas: filas.length, nuevas });
+  // El saldo guardado es el del último movimiento imputado. Los pendientes (un
+  // echeq que se debita al día siguiente) no se cargan, pero se devuelven para
+  // que la pantalla avise cuánta plata está por salir.
+  return res.status(200).json({
+    ok: true, recibidas: filas.length, nuevas,
+    saldo: saldoGal,
+    pendientes: (pendientes || []).map(p => ({ fecha: p.fecha, descripcion: p.descripcion.replace(/\s+/g, " ").trim(), monto: p.monto })),
+  });
 }
 
 // ── Facturas recibidas: listado con búsqueda (por proveedor, CUIT o número) ──
