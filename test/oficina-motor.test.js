@@ -141,3 +141,41 @@ test("una orden de red sigue incumplida si el stock reapareció en otro producto
   });
   assert.deepEqual(r.incumplidas.map(c => c.id), [3]);
 });
+
+// ── El candado de la prosa ────────────────────────────────────────────────
+const { conPropuestaNarrada } = require("../lib/oficina");
+
+test("si el modelo devuelve un número que no está en el cálculo, se descarta su texto", () => {
+  const p = { razonamiento: "quedan 3", calculo: { velocidadDia: 0.75, enLocal: 1, corte: { cantidad: 41 } } };
+  const r = conPropuestaNarrada(p, "Palermo vende 0,75 por día y le quedan 97. Hay que cortar 41.");
+  assert.equal(r.razonamiento, "quedan 3", "el 97 no está en el cálculo: se queda la plantilla");
+});
+
+test("un texto cuyos números están todos en el cálculo sí reemplaza la plantilla", () => {
+  const p = { razonamiento: "quedan 1", calculo: { velocidadDia: 0.75, enLocal: 1, corte: { cantidad: 41 } } };
+  const r = conPropuestaNarrada(p, "Palermo lo vende a 0,75 por día y le queda 1. El corte sería de 41.");
+  assert.match(r.razonamiento, /0,75/);
+});
+
+// Un texto sin un solo número pasa el candado por la puerta de atrás: no miente
+// ninguna cifra porque no dice ninguna. Pero reemplaza una plantilla que sí las
+// mostraba, y la propuesta deja de ser verificable de un vistazo.
+test("una prosa sin ningún número no reemplaza la plantilla", () => {
+  const p = { razonamiento: "Dot vende 0,75 por día y le queda 1.", calculo: { velocidadDia: 0.75, enLocal: 1 } };
+  const r = conPropuestaNarrada(p, "Este producto se está vendiendo muy bien y conviene reponerlo cuanto antes.");
+  assert.equal(r.razonamiento, "Dot vende 0,75 por día y le queda 1.");
+});
+
+test("un texto vacío o nulo deja la plantilla intacta", () => {
+  const p = { razonamiento: "quedan 1", calculo: { enLocal: 1 } };
+  assert.equal(conPropuestaNarrada(p, "").razonamiento, "quedan 1");
+  assert.equal(conPropuestaNarrada(p, null).razonamiento, "quedan 1");
+});
+
+test("los números de texto del cálculo no habilitan cifras: un sku no es una cantidad", () => {
+  // sku "50200" y talle "2" son strings. Si el modelo escribe "quedan 2", ese 2
+  // no está permitido: viene del talle, no de una cantidad.
+  const p = { razonamiento: "no quedan", calculo: { sku: "50200", talle: "2", enRed: 0, velocidadDia: 0.75 } };
+  const r = conPropuestaNarrada(p, "Quedan 2 unidades en la red.");
+  assert.equal(r.razonamiento, "no quedan");
+});
