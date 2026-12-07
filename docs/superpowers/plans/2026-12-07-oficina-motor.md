@@ -57,7 +57,7 @@ Cinco cosas que el spec da por sentadas, que ningún test de tarea toca solo, y 
 
 ---
 
-## Tarea 0: Verificar si central tiene inventario en el ERP
+## Task 0 — Verificar si central tiene inventario en el ERP
 
 No es código: es la pregunta que decide si el escalón 1 es una consulta o una pregunta a una persona, y se contesta antes de escribir el agente.
 
@@ -87,7 +87,7 @@ Escribir cuál de los dos es en la sección 9, decisión A1 del spec, con la fec
 
 ---
 
-## Tarea 1: El esquema y los 22 escritorios
+## Task 1 — El esquema y los 22 escritorios
 
 **Files:**
 - Crear: `lib/agentes/registro.js`
@@ -297,7 +297,7 @@ git commit -m "Oficina: las dos tablas y los 22 escritorios"
 
 ---
 
-## Tarea 2: El cliente de solo lectura de `tussy-produccion`
+## Task 2 — El cliente de solo lectura de `tussy-produccion`
 
 **Files:**
 - Crear: `lib/produccion.js`
@@ -512,7 +512,7 @@ git commit -m "Oficina: cliente de solo lectura de tussy-produccion"
 
 ---
 
-## Tarea 3: La escalera (la lógica, pura)
+## Task 3 — La escalera (la lógica, pura)
 
 El corazón del empleado. Entra en filas, sale en propuestas, sin tocar la base. Acá están casi todos los tests.
 
@@ -1020,7 +1020,7 @@ git commit -m "Oficina: la escalera de Que falta, con sus tests"
 
 ---
 
-## Tarea 4: La duración medida por familia
+## Task 4 — La duración medida por familia
 
 El spec dice que el horizonte es un dato, no una constante. Esta es la medición.
 
@@ -1143,7 +1143,7 @@ git commit -m "Oficina: la duracion de una prenda sale de la medicion, no de una
 
 ---
 
-## Tarea 5: Las consultas del agente
+## Task 5 — Las consultas del agente
 
 **Files:**
 - Crear: `lib/agentes/produccion/que-falta.js`
@@ -1309,7 +1309,7 @@ git commit -m "Oficina: las consultas de Que falta, solo locales fisicos y LEFT 
 
 ---
 
-## Tarea 6: El motor
+## Task 6 — El motor
 
 **Files:**
 - Crear: `lib/oficina.js`
@@ -1610,7 +1610,7 @@ git commit -m "Oficina: el motor, con dedup por clave y resolucion idempotente"
 
 ---
 
-## Tarea 7: El endpoint
+## Task 7 — El endpoint
 
 **Files:**
 - Crear: `api/oficina.js`
@@ -1733,7 +1733,7 @@ git commit -m "Oficina: el endpoint, con permisos por escritorio"
 
 ---
 
-## Tarea 8: El cron
+## Task 8 — El cron
 
 **Files:**
 - Modificar: `vercel.json`
@@ -1781,7 +1781,7 @@ git commit -m "Oficina: el cron de las 6:30, aparte del cierre"
 
 ---
 
-## Tarea 9: La pantalla
+## Task 9 — La pantalla
 
 Deliberadamente fea: la reemplaza el proyecto 2. Existe para operar los bots mientras tanto.
 
@@ -1969,7 +1969,7 @@ git commit -m "Oficina: la pantalla para operar los bots, fea a proposito"
 
 ---
 
-## Tarea 10: Verificar si lo aprobado se cumplió
+## Task 10 — Verificar si lo aprobado se cumplió
 
 Lo que convierte las propuestas en un circuito cerrado: el bot revisa sus propias órdenes firmadas.
 
@@ -2137,7 +2137,7 @@ git commit -m "Oficina: el bot verifica sus propias ordenes firmadas"
 
 ---
 
-## Tarea 11: La prosa del empleado (opcional, al final)
+## Task 11 — La prosa del empleado (opcional, al final)
 
 Hasta acá el `razonamiento` sale de una plantilla: determinista, gratis y probado por los tests. Esta tarea le da la voz del empleado sin dejarle tocar un número.
 
