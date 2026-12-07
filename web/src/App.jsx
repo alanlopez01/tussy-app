@@ -11,6 +11,7 @@ import Cajas from "./pages/Cajas.jsx";
 import DeudaShato from "./pages/DeudaShato.jsx";
 import Socios from "./pages/Socios.jsx";
 import RRHH from "./pages/RRHH.jsx";
+import Oficina from "./pages/Oficina.jsx";
 import Login from "./pages/Login.jsx";
 
 // Los socios ven la operación (ventas, pedidos, finanzas) y el resultado del
@@ -22,6 +23,7 @@ const NAV = [
   { titulo: "Operación", items: [
     { to: "/", label: "Dashboard", icon: "tablero" },
     { to: "/ventas", label: "Ventas", icon: "barras" },
+    { to: "/oficina", label: "Oficina", icon: "escritorio", soloAdmin: true },
   ]},
   { titulo: "Administración", items: [
     // Finanzas es el resumen flaco de Cajas: la ve el que no tiene Cajas
@@ -41,6 +43,7 @@ const NAV = [
 const TRAZOS = {
   tablero:     "M4 5.5A1.5 1.5 0 0 1 5.5 4h4A1.5 1.5 0 0 1 11 5.5v3A1.5 1.5 0 0 1 9.5 10h-4A1.5 1.5 0 0 1 4 8.5v-3Zm0 8A1.5 1.5 0 0 1 5.5 12h4A1.5 1.5 0 0 1 11 13.5v5A1.5 1.5 0 0 1 9.5 20h-4A1.5 1.5 0 0 1 4 18.5v-5Zm9-8A1.5 1.5 0 0 1 14.5 4h4A1.5 1.5 0 0 1 20 5.5v5A1.5 1.5 0 0 1 18.5 12h-4A1.5 1.5 0 0 1 13 10.5v-5Zm0 10A1.5 1.5 0 0 1 14.5 14h4A1.5 1.5 0 0 1 20 15.5v3A1.5 1.5 0 0 1 18.5 20h-4A1.5 1.5 0 0 1 13 18.5v-3Z",
   barras:      "M5 20V11m7 9V4m7 16v-6",
+  escritorio:  "M4 10h16M5 10V7.5A1.5 1.5 0 0 1 6.5 6h11A1.5 1.5 0 0 1 19 7.5V10m-13 0v8m12-8v8M9 13h6",
   billete:     "M3 7.5A1.5 1.5 0 0 1 4.5 6h15A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5v-9Zm9 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
   caja:        "M3 8.5 12 4l9 4.5M3 8.5v7L12 20l9-4.5v-7M3 8.5 12 13l9-4.5M12 13v7",
   personas:    "M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-4A3.5 3.5 0 0 0 5 17.5V19m5.5-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15 4.2a3 3 0 0 1 0 5.6",
@@ -322,6 +325,7 @@ export default function App() {
               <Route path="/cajas" element={esperandoPermisos ? <Spinner texto="Un segundo…" />
                 : puedeVer(user, "cajas") ? <Cajas soloLectura={user.rol !== "admin"} />
                 : <Navigate to="/" replace />} />
+              <Route path="/oficina" element={user.rol === "admin" ? <Oficina /> : <Navigate to="/" replace />} />
               <Route path="/rrhh" element={user.rol === "admin" ? <RRHH /> : <Navigate to="/" replace />} />
               <Route path="/deuda-shato" element={user.rol === "admin" ? <DeudaShato /> : <Navigate to="/" replace />} />
               <Route path="/socios" element={user.rol === "admin" ? <Socios /> : <Navigate to="/" replace />} />

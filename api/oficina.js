@@ -60,7 +60,17 @@ module.exports = async (req, res) => {
                                   FROM propuestas
                                  WHERE estado = ${estado}
                                    AND (${agente}::text IS NULL OR agente = ${agente})
-                                 ORDER BY escalon, creada_en DESC LIMIT 300`;
+                                 -- Por velocidad, no por escalón. Ordenar por
+                                 -- escalón pisa el orden que la escalera ya
+                                 -- calculó y entierra lo urgente: con los datos
+                                 -- del 2026-12-07 ponía catorce movidas de
+                                 -- 0,25/día arriba de REMERA LIBERTY talle 2,
+                                 -- que vende 0,75 y no queda en ningún local.
+                                 -- Entre cuarenta productos en cero, lo que
+                                 -- vende el triple pesa el triple.
+                                 ORDER BY (calculo->>'velocidadDia')::numeric DESC NULLS LAST,
+                                          escalon, creada_en DESC
+                                 LIMIT 300`;
         return res.status(200).json({ propuestas: filas });
       }
 
