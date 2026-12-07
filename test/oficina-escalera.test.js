@@ -3,7 +3,7 @@
 // de seguridad real del bot — lo que no esté probado acá no está probado.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { escalonar } = require("../lib/agentes/produccion/escalera");
+const { escalonar, LOCALES } = require("../lib/agentes/produccion/escalera");
 
 const HOY = "2026-12-07";
 
@@ -424,4 +424,105 @@ test("justo por debajo del piso sigue sin entrar", () => {
     velocidad: [{ sku: "0000001", talle: "S", producto: "REMERA ALFA", local: "Dot", dia: 6 / 28 }],
   }));
   assert.deepEqual(p, []);
+});
+
+// ── Lo que la revisión encontró: el bot afirmando con voz de hecho ────────
+// Las cinco son de la misma forma. Un dato que no se pudo leer, o que no se
+// pudo cruzar, se convertía en un cero y el cero se publicaba como "no hay".
+
+test("si falta un local en la foto, no se afirma que no queda en ningún local", () => {
+  // La ingesta escribe local por local: si la fuente de Palermo falla, los otros
+  // cuatro igual escriben con la fecha de hoy. max(fecha) da hoy, diasDeAtraso
+  // da 0, y las 3.428 unidades de Palermo se leen como cero.
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.5 }],
+    stock: [], central: [], taller: [],
+    localesFoto: ["Abasto", "Dot", "La Plata", "Córdoba"],   // falta Palermo
+  }));
+  assert.deepEqual(p, [], "sin la foto completa no se puede afirmar que no queda nada");
+});
+
+test("con la foto completa la propuesta de red sale igual", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.5 }],
+    stock: [], central: [], taller: [],
+    localesFoto: LOCALES,
+  }));
+  assert.equal(p.length, 1);
+});
+
+test("un talle que el taller no conoce no se informa como taller vacío", () => {
+  // tussy-produccion solo maneja XS a XXL; el ERP usa además 1, 2, 3, 4 y 36 a 46.
+  // Buscar "REMERA|2" no encuentra nada y eso NO es que no haya remeras cortadas.
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    stock: [], central: [],
+    taller: [{ familia: "REMERA", talle: "M", cantidad: 340 }, { familia: "REMERA", talle: "L", cantidad: 280 }],
+  }));
+  assert.notEqual(p[0].accion.tipo, "cortar");
+  assert.equal(p[0].escalon, 3);
+  assert.match(p[0].razonamiento, /620/, "informa el total de la familia, que sí se puede cruzar");
+});
+
+test("un talle que el taller sí conoce y está en cero sí manda a cortar", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "1", talle: "M", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    stock: [], central: [],
+    taller: [{ familia: "REMERA", talle: "M", cantidad: 0 }, { familia: "REMERA", talle: "L", cantidad: 280 }],
+  }));
+  assert.equal(p[0].accion.tipo, "cortar");
+});
+
+test("unidades del mismo sku sin talle registrado impiden afirmar que no queda", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    stock: [{ sku: "50200", talle: null, local: "Palermo", cantidad: 9 }],
+    central: [], taller: [{ familia: "REMERA", talle: "2", cantidad: 0 }],
+  }));
+  assert.notEqual(p[0].accion.tipo, "cortar");
+  assert.match(p[0].razonamiento, /9 unidades.*sin talle/i);
+});
+
+test("un local parado no se promete dos veces", () => {
+  // Córdoba tiene 10 y no las vende. Palermo y Dot las necesitan: la suma de las
+  // dos movidas no puede pasar de 10.
+  const p = escalonar(datos({
+    velocidad: [
+      { sku: "X", talle: "M", producto: "REMERA X", local: "Palermo", dia: 0.5 },
+      { sku: "X", talle: "M", producto: "REMERA X", local: "Dot", dia: 0.5 },
+    ],
+    stock: [{ sku: "X", talle: "M", local: "Córdoba", cantidad: 10 }],
+  }));
+  const movidas = p.filter(x => x.accion.tipo === "mover");
+  const total = movidas.reduce((a, m) => a + m.accion.cantidad, 0);
+  assert.ok(total <= 10, `prometió ${total} de las 10 que hay en Córdoba`);
+});
+
+test("un producto renombrado en la ventana no se parte en dos propuestas", () => {
+  // ventas agrupa por producto_norm: si el producto cambió de nombre en los 28
+  // días, el mismo sku+talle en el mismo local devuelve dos filas. Partían la
+  // velocidad al medio y generaban dos propuestas con la MISMA clave.
+  const p = escalonar(datos({
+    velocidad: [
+      { sku: "Y", talle: "L", producto: "REMERA LIBERTY", local: "Dot", dia: 0.2 },
+      { sku: "Y", talle: "L", producto: "REMERA LIBERTY BLANCA", local: "Dot", dia: 0.2 },
+    ],
+    stock: [{ sku: "Y", talle: "L", local: "Dot", cantidad: 1 }],
+    central: [], taller: [{ familia: "REMERA", talle: "L", cantidad: 0 }],
+  }));
+  assert.equal(p.length, 1, "una sola propuesta, no dos con la misma clave");
+  assert.equal(p[0].calculo.velocidadDia, 0.4, "la velocidad es la suma, no la mitad");
+});
+
+test("una orden de cortar dice que no hay dato de tela en vez de callarlo", () => {
+  // El spec: "Si no hay dato de tela, la propuesta lo dice en vez de callarlo".
+  // Sin el puente producto↔molde no se puede saber de qué tela es este modelo,
+  // así que se firma un corte sin saber si hay con qué hacerlo. Que se vea.
+  const p = escalonar(datos({
+    velocidad: [{ sku: "1", talle: "M", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    stock: [], central: [], taller: [{ familia: "REMERA", talle: "M", cantidad: 0 }],
+  }));
+  assert.equal(p[0].accion.tipo, "cortar");
+  assert.match(p[0].razonamiento, /tela/i);
+  assert.equal(p[0].calculo.tela.cantidad, null);
 });

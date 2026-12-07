@@ -65,15 +65,76 @@ test("solo entran al lote las propuestas de cortar", () => {
   assert.deepEqual(lotes, []);
 });
 
+// ── El INSERT en lotes ────────────────────────────────────────────────────
+// Antes se insertaba de a una propuesta, en un for: medido el 2026-12-07 contra
+// producción, 114 propuestas eran 114 viajes de ida y vuelta a 49 ms, 5,6 s de
+// los 6,8 s que tardó la corrida entera. Ahora va un INSERT por lote con las
+// columnas como arrays, para unnest.
+//
+// El invariante que sostiene eso: los arrays tienen que tener TODOS el mismo
+// largo. unnest con largos distintos no falla — rellena con NULL — así que una
+// columna corta no se ve como un error sino como filas escritas mal.
+const { enLotes, columnasPropuestas, FILAS_POR_INSERT } = require("../lib/oficina");
+
+test("enLotes corta sin perder ni duplicar filas", () => {
+  const filas = [1, 2, 3, 4, 5, 6, 7];
+  const lotes = enLotes(filas, 3);
+  assert.deepEqual(lotes, [[1, 2, 3], [4, 5, 6], [7]]);
+  assert.deepEqual(lotes.flat(), filas);
+});
+
+test("una lista vacía no produce ningún lote: no se manda un INSERT sin filas", () => {
+  assert.deepEqual(enLotes([], 3), []);
+});
+
+test("las 114 propuestas que se midieron entran en un solo INSERT", () => {
+  const filas = Array.from({ length: 114 }, (_, i) => i);
+  assert.equal(enLotes(filas, FILAS_POR_INSERT).length, 1);
+});
+
+test("las ocho columnas del lote tienen todas una celda por propuesta", () => {
+  const c = columnasPropuestas("produccion.que-falta", [
+    prop("a"), prop("b", { escalon: null, dirigidaA: "produccion" }), prop("c"),
+  ]);
+  const columnas = Object.entries(c);
+  assert.equal(columnas.length, 8, "ocho columnas, las mismas que lista el INSERT");
+  for (const [nombre, valores] of columnas) {
+    assert.equal(valores.length, 3, `la columna ${nombre} no tiene una celda por propuesta`);
+  }
+});
+
+test("el agente se repite en cada fila, y las claves van en orden", () => {
+  const c = columnasPropuestas("produccion.que-falta", [prop("a"), prop("b")]);
+  assert.deepEqual(c.agente, ["produccion.que-falta", "produccion.que-falta"]);
+  assert.deepEqual(c.clave, ["a", "b"]);
+});
+
+test("accion y calculo viajan serializados, que es lo que espera jsonb[]", () => {
+  const c = columnasPropuestas("ag", [prop("a", {
+    accion: { tipo: "cortar", cantidad: 40 }, calculo: { enRed: 0 } })]);
+  assert.deepEqual(JSON.parse(c.accion[0]), { tipo: "cortar", cantidad: 40 });
+  assert.deepEqual(JSON.parse(c.calculo[0]), { enRed: 0 });
+});
+
+// El for de a una mandaba `${p.escalon ?? null}` explícito. En un array, un
+// undefined no es lo mismo: el driver lo serializa como celda vacía y el
+// ::int[] revienta en vez de guardar NULL.
+test("escalon y dirigidaA ausentes viajan como null, no como undefined", () => {
+  const c = columnasPropuestas("ag", [{ clave: "a", titulo: "t", razonamiento: "r", accion: {}, calculo: {} }]);
+  assert.deepEqual(c.escalon, [null]);
+  assert.deepEqual(c.dirigidaA, [null]);
+});
+
 // ── Verificar las órdenes ya firmadas ─────────────────────────────────────
 const { verificarOrdenes } = require("../lib/oficina");
 
 const orden = (over = {}) => ({ id: 1, accion: { tipo: "cortar", familia: "REMERA", cantidad: 40 },
   calculo: { familia: "REMERA" }, resuelta_en: "2026-11-20", ...over });
 
-test("una orden de cortar se cumple si apareció un corte de esa familia después", () => {
-  const r = verificarOrdenes([orden()], {
-    cortes: [{ corte: 103, fecha: "2026-11-25", familia: "REMERA", cantidad: 300 }],
+test("una orden de cortar se cumple si apareció un corte de esa familia y talle después", () => {
+  // Familia Y talle: ver el bloque de abajo, un corte de otro talle no la cumple.
+  const r = verificarOrdenes([orden({ accion: { tipo: "cortar", familia: "REMERA", talle: "M", cantidad: 40 } })], {
+    cortes: [{ corte: 103, fecha: "2026-11-25", familia: "REMERA", talle: "M", cantidad: 300 }],
     stock: [], hoy: "2026-12-07",
   });
   assert.deepEqual(r.cumplidas.map(c => c.id), [1]);
@@ -81,8 +142,8 @@ test("una orden de cortar se cumple si apareció un corte de esa familia despué
 });
 
 test("un corte anterior a la aprobación no la cumple", () => {
-  const r = verificarOrdenes([orden()], {
-    cortes: [{ corte: 99, fecha: "2026-11-10", familia: "REMERA", cantidad: 300 }],
+  const r = verificarOrdenes([orden({ accion: { tipo: "cortar", familia: "REMERA", talle: "M", cantidad: 40 } })], {
+    cortes: [{ corte: 99, fecha: "2026-11-10", familia: "REMERA", talle: "M", cantidad: 300 }],
     stock: [], hoy: "2026-12-07",
   });
   assert.deepEqual(r.cumplidas, []);
@@ -178,4 +239,59 @@ test("los números de texto del cálculo no habilitan cifras: un sku no es una c
   const p = { razonamiento: "no quedan", calculo: { sku: "50200", talle: "2", enRed: 0, velocidadDia: 0.75 } };
   const r = conPropuestaNarrada(p, "Quedan 2 unidades en la red.");
   assert.equal(r.razonamiento, "no quedan");
+});
+
+// ── Una orden firmada bloquea que el problema se vuelva a proponer ────────
+// El índice parcial propuestas_una_pendiente solo cubre las pendientes, así que
+// al día siguiente —el stock sigue en cero, un corte tarda semanas— el agente
+// emitía la MISMA clave, entraba como nueva, y alguien firmaba la segunda orden
+// sin ver que ya había una. El spec lo llama "el pedido duplicado, el error caro".
+test("una clave con orden firmada no se vuelve a proponer", () => {
+  const d = diffPropuestas([], [prop("falta:50200:2")], new Set(["falta:50200:2"]));
+  assert.deepEqual(d.crear, []);
+});
+
+test("una clave sin orden firmada se propone normalmente", () => {
+  const d = diffPropuestas([], [prop("falta:50200:2")], new Set(["falta:otra:cosa"]));
+  assert.equal(d.crear.length, 1);
+});
+
+test("lo firmado no caduca lo pendiente de otras claves", () => {
+  const d = diffPropuestas([{ id: 7, clave: "falta:vieja" }], [prop("falta:50200:2")],
+                           new Set(["falta:50200:2"]));
+  assert.deepEqual(d.caducar, [7]);
+  assert.deepEqual(d.crear, []);
+});
+
+// ── El corte cumplido tiene que ser del mismo talle ───────────────────────
+// Las remeras son el grueso del catálogo: con 102 cortes y uno nuevo cada pocos
+// días, matchear solo por familia marcaba cumplida casi cualquier orden de corte
+// a los días, hubiera o no salido esa prenda. La alarma de los diez días no
+// sonaba nunca para el escalón 4.
+test("un corte de la misma familia pero otro talle no cumple la orden", () => {
+  const r = verificarOrdenes([orden({ accion: { tipo: "cortar", familia: "REMERA", talle: "2", cantidad: 40 } })], {
+    cortes: [{ fecha: "2026-11-25", familia: "REMERA", talle: "M", cantidad: 300 }],
+    stock: [], hoy: "2026-12-07", diasDeGracia: 10,
+  });
+  assert.deepEqual(r.cumplidas, []);
+  assert.deepEqual(r.incumplidas.map(c => c.id), [1]);
+});
+
+test("un corte de la misma familia y el mismo talle sí la cumple", () => {
+  const r = verificarOrdenes([orden({ accion: { tipo: "cortar", familia: "REMERA", talle: "M", cantidad: 40 } })], {
+    cortes: [{ fecha: "2026-11-25", familia: "REMERA", talle: "M", cantidad: 300 }],
+    stock: [], hoy: "2026-12-07",
+  });
+  assert.deepEqual(r.cumplidas.map(c => c.id), [1]);
+});
+
+test("si los cortes no traen talle no se marca cumplida ni incumplida", () => {
+  // El taller no maneja los talles numéricos del ERP. No poder cruzar no es ni
+  // "se hizo" ni "no se hizo": se calla y lo mira una persona.
+  const r = verificarOrdenes([orden({ accion: { tipo: "cortar", familia: "REMERA", talle: "2", cantidad: 40 } })], {
+    cortes: [{ fecha: "2026-11-25", familia: "REMERA", talle: null, cantidad: 300 }],
+    stock: [], hoy: "2026-12-07", diasDeGracia: 10,
+  });
+  assert.deepEqual(r.cumplidas, []);
+  assert.deepEqual(r.incumplidas, []);
 });

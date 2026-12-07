@@ -23,7 +23,7 @@ const NAV = [
   { titulo: "Operación", items: [
     { to: "/", label: "Dashboard", icon: "tablero" },
     { to: "/ventas", label: "Ventas", icon: "barras" },
-    { to: "/oficina", label: "Oficina", icon: "escritorio", soloAdmin: true },
+    { to: "/oficina", label: "Oficina", icon: "escritorio", ver: "oficina" },
   ]},
   { titulo: "Administración", items: [
     // Finanzas es el resumen flaco de Cajas: la ve el que no tiene Cajas
@@ -325,7 +325,8 @@ export default function App() {
               <Route path="/cajas" element={esperandoPermisos ? <Spinner texto="Un segundo…" />
                 : puedeVer(user, "cajas") ? <Cajas soloLectura={user.rol !== "admin"} />
                 : <Navigate to="/" replace />} />
-              <Route path="/oficina" element={user.rol === "admin" ? <Oficina /> : <Navigate to="/" replace />} />
+              <Route path="/oficina" element={esperandoPermisos ? <Spinner texto="Un segundo…" />
+                : puedeVer(user, "oficina") ? <Oficina /> : <Navigate to="/" replace />} />
               <Route path="/rrhh" element={user.rol === "admin" ? <RRHH /> : <Navigate to="/" replace />} />
               <Route path="/deuda-shato" element={user.rol === "admin" ? <DeudaShato /> : <Navigate to="/" replace />} />
               <Route path="/socios" element={user.rol === "admin" ? <Socios /> : <Navigate to="/" replace />} />

@@ -1,6 +1,8 @@
 // El stock de central vive en el Tussy ERP (public.inventory + public.locations),
-// que es OTRA base que tussy-produccion. Alan confirmó que central está ahí,
-// pero no cuál es su `code`, así que sale de la env var CENTRAL_ERP_CODE y NO se
+// que es OTRA base que tussy-produccion. Alan confirmó que central reparte toda
+// la mercadería, pero el 2026-12-07 se verificó que NO tiene una fila en
+// public.locations con stock detrás: reparte sin inventario registrado. Por eso
+// CENTRAL_ERP_CODE queda sin setear a propósito, y el code NO se
 // adivina por exclusión: sumar el inventario de una ubicación equivocada es
 // exactamente la falla silenciosa que todo este diseño evita. Sin la var, el
 // agente trata a central como "sin dato" y la propuesta nace en el escalón 1
@@ -20,7 +22,11 @@ test("sin CENTRAL_ERP_CODE no adivina una ubicación: se retira avisando", async
   const r = await stockCentral({ TUSSY_ERP_DATABASE_URL: "postgresql://u:p@h/d" });
   assert.equal(r.ok, false);
   assert.equal(r.filas, null);
-  assert.match(r.error, /CENTRAL_ERP_CODE/);
+  // El mensaje dice el hecho, no la variable que falta: verificado el
+  // 2026-12-07, central no está en public.locations y la variable queda sin
+  // setear a propósito. "Falta configurar algo" mandaría a buscar un valor que
+  // no existe.
+  assert.match(r.error, /central no tiene stock registrado/);
 });
 
 test("filas en null y no en [] : el escalón 1 distingue 'no sé' de 'no hay'", async () => {

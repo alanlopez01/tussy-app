@@ -11,6 +11,7 @@
 // habilitar a Nico en Producción es un UPDATE de una fila.
 const { neon } = require("@neondatabase/serverless");
 const { requerirSesion } = require("../lib/auth");
+const { puedeVer } = require("../lib/usuarios");
 const { modulosActivos } = require("../lib/agentes/registro");
 const oficina = require("../lib/oficina");
 
@@ -47,6 +48,12 @@ module.exports = async (req, res) => {
 
   const sesion = requerirSesion(req, res);
   if (!sesion) return;
+  // Leer la oficina tampoco es para cualquier sesión válida. Es el patrón del
+  // repo (api/cajas.js hace lo mismo con "cajas") y es lo que hace que sumar
+  // "oficina" a la lista `ve` de Nico alcance para que entre, como dice el spec.
+  if (!puedeVer(sesion, "oficina")) {
+    return res.status(403).json({ error: "no tenés habilitada la oficina" });
+  }
 
   try {
     if (req.method === "GET") {
