@@ -98,5 +98,11 @@ module.exports = async (req, res) => {
   const unidades = filas.reduce((a, f) => a + (["DESCUENTO", "AJUSTE", "ENVIO"].includes(f.producto) ? 0 : f.cantidad), 0);
   res.status(200).json({ ok: true, filas: filas.length, total: totalVenta });
   // La notificación sale después de responder (el ERP exige 200 en <3s)
-  await notificarVenta(local, totalVenta, unidades, hora);
+  // LA CAFETERIA ENTRA A LOS REPORTES PERO NO AL PUSH (07/12/2026): son 10 a 30
+  // tickets por día de $3.700, y algunos de $0 (el café gratis de empleado). El
+  // push existe para avisar una venta de prenda; una fila de café cada veinte
+  // minutos lo convierte en ruido y los socios lo apagan, que es perder el aviso
+  // que sí importa. Si alguna vez se quiere el aviso del café, se saca esta
+  // condición y nada más.
+  if (local !== "Cafeteria Palermo") await notificarVenta(local, totalVenta, unidades, hora);
 };
