@@ -229,3 +229,48 @@ test("los canales online no aparecen nunca, ni si se cuelan en la velocidad", ()
   }));
   assert.deepEqual(p, [], "Tiendanube y MELI no tienen stock: todo agotamiento ahí es falso");
 });
+
+const { duracionPorFamilia } = require("../lib/agentes/produccion/escalera");
+
+const vida = (producto, dias, maxQ = 10) => ({
+  producto, talle: "M", fInicio: "2026-09-01",
+  fFin: new Date(Date.parse("2026-09-01") + dias * 86400000).toISOString().slice(0, 10),
+  maxQ,
+});
+
+test("la duración es la mediana de los ciclos de la familia, no el promedio", () => {
+  // Con un outlier gigante el promedio se va a 100 y la mediana se queda en 50.
+  const d = duracionPorFamilia([
+    vida("REMERA A", 48), vida("REMERA B", 50), vida("REMERA C", 52),
+    vida("REMERA D", 54), vida("REMERA E", 300),
+  ]);
+  assert.equal(d.REMERA, 52);
+});
+
+test("una familia con pocos casos no inventa un número propio", () => {
+  const d = duracionPorFamilia([vida("CAMPERA A", 39), vida("CAMPERA B", 44)]);
+  assert.equal(d.CAMPERA, undefined, "2 casos no alcanzan");
+  assert.ok(d._default > 0, "pero siempre hay un default");
+});
+
+test("el default es la mediana de todo lo medible, no una constante escrita a mano", () => {
+  const d = duracionPorFamilia([
+    vida("REMERA A", 10), vida("REMERA B", 20), vida("REMERA C", 30),
+    vida("BUZO A", 40), vida("BUZO B", 50),
+  ]);
+  assert.equal(d._default, 30);
+});
+
+test("los ciclos de muy pocas unidades no cuentan: una sola venta no mide nada", () => {
+  const d = duracionPorFamilia([
+    ...Array.from({ length: 6 }, (_, i) => vida("REMERA X" + i, 50, 10)),
+    ...Array.from({ length: 6 }, (_, i) => vida("REMERA Y" + i, 2, 1)),   // 1 unidad
+  ]);
+  assert.equal(d.REMERA, 50, "los ciclos de 1 unidad no deberían arrastrar la mediana");
+});
+
+test("sin ninguna medición devuelve solo el fallback y lo dice", () => {
+  const d = duracionPorFamilia([]);
+  assert.deepEqual(Object.keys(d), ["_default"]);
+  assert.equal(d._default, 50);
+});
