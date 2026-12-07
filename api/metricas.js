@@ -506,7 +506,7 @@ async function totalesRango(sql, desde, hasta) {
   return { rows, total };
 }
 
-const CORTO_LOCAL = { "Palermo": "Pal", "La Plata": "LP", "Tiendanube": "Online", "MercadoLibre": "MELI", "Dot": "Dot", "Abasto": "Ab", "Córdoba": "Cba", "Cordoba": "Cba" };
+const CORTO_LOCAL = { "Palermo": "Pal", "La Plata": "LP", "Tiendanube": "Online", "MercadoLibre": "MELI", "Dot": "Dot", "Abasto": "Ab", "Córdoba": "Cba", "Cordoba": "Cba", "Cafeteria Palermo": "Café" };
 function fmtCortoPesos(n) {
   const v = Math.round(n || 0);
   if (Math.abs(v) >= 1e6) return "$" + (v / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + "M";
@@ -2098,7 +2098,7 @@ async function proyeccionMes(req, res) {
     diasRestantes.push(new Date(Date.UTC(y, m - 1, d)).getUTCDay());
   }
 
-  const locales = ["Palermo", "La Plata", "Tiendanube", "MercadoLibre", "Dot", "Abasto", "Córdoba"];
+  const locales = ["Palermo", "La Plata", "Tiendanube", "MercadoLibre", "Dot", "Abasto", "Córdoba", "Cafeteria Palermo"];
   const filas = locales.map(local => {
     const acum = Number(acumRows.find(r => r.local === local)?.venta || 0);
     const acumCompleto = Number(acumCompletos.find(r => r.local === local)?.venta || 0);
@@ -2343,8 +2343,15 @@ async function flujoMes(req, res) {
     sql`SELECT DISTINCT ON (local) local, fecha::text, saldo::numeric FROM efectivo_locales
         ORDER BY local, fecha DESC`,
   ]);
+  // El efectivo de la cafetería SUMA A PALERMO en vez de ser una fila propia: su
+  // sobre se imputa a "Local Palermo" (el ERP manda coalesce(tussy_app_name, name)
+  // y la cafetería tiene tussy_app_name='Palermo'), así que el `rendido` ya viene
+  // junto. Como fila aparte el control se rompía por los dos lados: la cafetería
+  // con todo pendiente y Palermo rindiendo de más.
+  const CAJAS_DEL_LOCAL = { "Palermo": ["Palermo", "Cafeteria Palermo"] };
   const rendiciones = ["Palermo", "La Plata", "Dot", "Abasto", "Córdoba"].map(local => {
-    const cobrado = Number(cobradoRows.find(r => r.local === local)?.t || 0);
+    const cobrado = (CAJAS_DEL_LOCAL[local] || [local])
+      .reduce((a, caja) => a + Number(cobradoRows.find(r => r.local === caja)?.t || 0), 0);
     const rendido = Math.round(rendidoPorLocal[local] || 0);
     const dec = declaradoRows.find(r => r.local === local);
     return {
