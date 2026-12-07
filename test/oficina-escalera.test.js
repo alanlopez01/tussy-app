@@ -149,7 +149,9 @@ test("la clave es la identidad del problema, así dos corridas iguales no duplic
     velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Palermo", dia: 0.75 }],
   });
   assert.equal(escalonar(d)[0].clave, escalonar(d)[0].clave);
-  assert.equal(escalonar(d)[0].clave, "falta:50200:2:Palermo");
+  // Sin stock en ningún local el problema es de la red, así que la clave no
+  // lleva local. La de un problema de un local sí: ver el test de mover.
+  assert.equal(escalonar(d)[0].clave, "falta:50200:2");
 });
 
 test("un producto se ordena por velocidad, no por días de cobertura", () => {
@@ -273,4 +275,125 @@ test("sin ninguna medición devuelve solo el fallback y lo dice", () => {
   const d = duracionPorFamilia([]);
   assert.deepEqual(Object.keys(d), ["_default"]);
   assert.equal(d._default, 50);
+});
+
+// ── Red vs local ────────────────────────────────────────────────────────────
+// Mover es una pregunta de local: a Palermo le falta, Córdoba lo tiene parado.
+// Cortar es una pregunta de RED: si no queda ni una unidad en ningún local, lo
+// que importa es lo que consume la red entera, no la porción de un local.
+//
+// Verificado contra la base el 2026-12-07: con la velocidad por local,
+// REMERA LIBERTY talle 2 —el primer candidato a corte del spec, 0,75/día en la
+// red y cero unidades en los cinco locales— NO generaba propuesta, porque
+// ningún local por separado llegaba al piso de 0,25. Y a los que sí pasaban se
+// les proponía cortar 15 cuando la red consume 37. Las dos fallas son del tipo
+// que no avisa.
+test("un producto agotado en toda la red se juzga por la velocidad de la red, no de un local", () => {
+  const p = escalonar(datos({
+    velocidad: [
+      // ninguno llega al piso de 0,25 por separado; juntos son 0,72
+      { sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Palermo", dia: 0.24 },
+      { sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.24 },
+      { sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Abasto", dia: 0.24 },
+    ],
+    stock: [],
+  }));
+  assert.equal(p.length, 1, "una sola propuesta para la red, no una por local");
+  assert.equal(p[0].calculo.velocidadDia.toFixed(2), "0.72");
+  assert.equal(p[0].calculo.corte.cantidad, 39, "0,72/día × 54 días");
+});
+
+test("la propuesta de red no lleva local en la clave: el problema es de la red", () => {
+  const p = escalonar(datos({
+    velocidad: [
+      { sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Palermo", dia: 0.4 },
+      { sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.4 },
+    ],
+    stock: [],
+  }));
+  assert.equal(p.length, 1);
+  assert.equal(p[0].clave, "falta:50200:2");
+  assert.deepEqual(p[0].calculo.localesQueVenden.sort(), ["Dot", "Palermo"]);
+});
+
+test("mover sigue siendo por local, con la clave que lleva el local", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "11167", talle: "L", producto: "REMERA ROOT", local: "Palermo", dia: 0.32 }],
+    stock: [
+      { sku: "11167", talle: "L", local: "Córdoba", cantidad: 6 },
+      { sku: "11167", talle: "L", local: "Palermo", cantidad: 1 },
+    ],
+  }));
+  assert.equal(p[0].escalon, 0);
+  assert.equal(p[0].clave, "falta:11167:L:Palermo");
+});
+
+test("la velocidad de la red suma solo los cinco locales, nunca los canales online", () => {
+  const p = escalonar(datos({
+    velocidad: [
+      { sku: "T", talle: "XL", producto: "REMERA T", local: "Palermo", dia: 0.3 },
+      { sku: "T", talle: "XL", producto: "REMERA T", local: "Tiendanube", dia: 9.0 },
+    ],
+    stock: [],
+  }));
+  assert.equal(p.length, 1);
+  assert.equal(p[0].calculo.velocidadDia, 0.3, "los 9/día de Tiendanube no entran");
+});
+
+test("si la red tiene stock pero solo en locales que no lo ceden, se pide a central por local", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "Z", talle: "M", producto: "REMERA Z", local: "Palermo", dia: 0.6 }],
+    // Córdoba tiene 3: menos del mínimo para ceder, así que no hay cedente
+    stock: [{ sku: "Z", talle: "M", local: "Córdoba", cantidad: 3 }],
+  }));
+  assert.equal(p.length, 1);
+  assert.equal(p[0].escalon, 1);
+  assert.equal(p[0].clave, "falta:Z:M:Palermo");
+  assert.equal(p[0].calculo.enRed, 3);
+});
+
+// ── No se ordena trabajo sobre un dato que no se pudo leer ─────────────────
+// Los escalones 2 y 4 ORDENAN trabajo: estampar y cortar. "No pude mirar el
+// taller" no es "el taller está vacío", y "no sé si esta familia se produce" no
+// es "se produce". Verificado el 2026-12-07 contra la base: sin
+// PRODUCCION_DATABASE_URL el agente no puede leer ni el taller ni las familias,
+// y pasaba [] por los dos — con central en cero eso manda a cortar prendas que
+// pueden estar cortadas, o que no se producen porque se compran.
+//
+// (El crudo es otra cosa y sigue cayendo a cortar: no es un dato que falle, es
+// un dato que todavía no existe. El escalón 2 arranca en enero.)
+
+test("si no se pudo mirar el taller no se ordena cortar: lo revisa una persona", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    central: [],        // central se pudo mirar y no tiene
+    taller: null,       // el taller NO se pudo mirar
+  }));
+  assert.equal(p.length, 1);
+  assert.notEqual(p[0].accion.tipo, "cortar");
+  assert.equal(p[0].escalon, 3);
+  assert.equal(p[0].dirigidaA, "produccion");
+  assert.match(p[0].razonamiento, /no se pudo (mirar|leer) el taller/i);
+  // El corte ya está calculado y viaja: cuando alguien confirme, no se recalcula.
+  assert.equal(p[0].calculo.corte.cantidad, 32);   // 0.6 × 54
+});
+
+test("si no se sabe si la familia se produce, tampoco se ordena cortar", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "900", talle: "U", producto: "GORRA TRUCKER", local: "Dot", dia: 0.9 }],
+    central: [], taller: [], familiasConMolde: null,
+  }));
+  assert.equal(p.length, 1);
+  assert.notEqual(p[0].accion.tipo, "cortar");
+  assert.equal(p[0].calculo.seProduce, null);
+  assert.match(p[0].razonamiento, /no se (pudo|sabe)/i);
+});
+
+test("con los datos completos sí se ordena cortar", () => {
+  const p = escalonar(datos({
+    velocidad: [{ sku: "50200", talle: "2", producto: "REMERA LIBERTY", local: "Dot", dia: 0.6 }],
+    central: [], taller: [], familiasConMolde: ["REMERA"],
+  }));
+  assert.equal(p[0].accion.tipo, "cortar");
+  assert.equal(p[0].escalon, 4);
 });
