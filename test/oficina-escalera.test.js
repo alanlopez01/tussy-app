@@ -397,3 +397,31 @@ test("con los datos completos sí se ordena cortar", () => {
   assert.equal(p[0].accion.tipo, "cortar");
   assert.equal(p[0].escalon, 4);
 });
+
+// El piso es un umbral del negocio, no una identidad de punto flotante. Siete
+// unidades en 28 días son 0,25/día vendan los locales 3+2+2 o 2+2+3, pero la
+// suma de flotantes del primer reparto da 0.24999999999999997 y el producto se
+// caía sin que nada lo dijera. Verificado el 2026-12-07: REMERA 0000001 talle S
+// —7 unidades, cero stock en los cinco locales— aparecía y desaparecía de la
+// bandeja entre corridas según cómo quedaran repartidas las ventas.
+test("un producto justo en el piso entra, reparta como reparta entre locales", () => {
+  const vende = (local, u) => ({ sku: "0000001", talle: "S", producto: "REMERA ALFA", local, dia: u / 28 });
+  const repartos = [
+    [["Córdoba", 3], ["Dot", 2], ["Palermo", 2]],
+    [["Dot", 2], ["Palermo", 2], ["Córdoba", 3]],
+    [["Palermo", 7]],
+  ];
+  for (const r of repartos) {
+    const p = escalonar(datos({ velocidad: r.map(([l, u]) => vende(l, u)) }));
+    assert.equal(p.length, 1, `el reparto ${JSON.stringify(r.map(x => x[1]))} tiene que proponer`);
+    assert.equal(p[0].calculo.velocidadDia, 0.25);
+  }
+});
+
+test("justo por debajo del piso sigue sin entrar", () => {
+  // 6 unidades en 28 días son 0,214/día: eso no es redondeo, es menos.
+  const p = escalonar(datos({
+    velocidad: [{ sku: "0000001", talle: "S", producto: "REMERA ALFA", local: "Dot", dia: 6 / 28 }],
+  }));
+  assert.deepEqual(p, []);
+});

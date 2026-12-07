@@ -64,3 +64,80 @@ test("solo entran al lote las propuestas de cortar", () => {
   ]);
   assert.deepEqual(lotes, []);
 });
+
+// ── Verificar las órdenes ya firmadas ─────────────────────────────────────
+const { verificarOrdenes } = require("../lib/oficina");
+
+const orden = (over = {}) => ({ id: 1, accion: { tipo: "cortar", familia: "REMERA", cantidad: 40 },
+  calculo: { familia: "REMERA" }, resuelta_en: "2026-11-20", ...over });
+
+test("una orden de cortar se cumple si apareció un corte de esa familia después", () => {
+  const r = verificarOrdenes([orden()], {
+    cortes: [{ corte: 103, fecha: "2026-11-25", familia: "REMERA", cantidad: 300 }],
+    stock: [], hoy: "2026-12-07",
+  });
+  assert.deepEqual(r.cumplidas.map(c => c.id), [1]);
+  assert.deepEqual(r.incumplidas, []);
+});
+
+test("un corte anterior a la aprobación no la cumple", () => {
+  const r = verificarOrdenes([orden()], {
+    cortes: [{ corte: 99, fecha: "2026-11-10", familia: "REMERA", cantidad: 300 }],
+    stock: [], hoy: "2026-12-07",
+  });
+  assert.deepEqual(r.cumplidas, []);
+});
+
+test("una orden sin cumplir dentro de los días de gracia todavía no se marca", () => {
+  const r = verificarOrdenes([orden({ resuelta_en: "2026-12-05" })],
+    { cortes: [], stock: [], hoy: "2026-12-07", diasDeGracia: 10 });
+  assert.deepEqual(r.cumplidas, []);
+  assert.deepEqual(r.incumplidas, []);
+});
+
+test("pasados los días de gracia, una orden que nadie ejecutó se marca incumplida", () => {
+  const r = verificarOrdenes([orden({ resuelta_en: "2026-11-01" })],
+    { cortes: [], stock: [], hoy: "2026-12-07", diasDeGracia: 10 });
+  assert.deepEqual(r.incumplidas.map(c => c.id), [1]);
+});
+
+test("una orden de mover se cumple cuando el stock del destino subió", () => {
+  const r = verificarOrdenes([{ id: 2, resuelta_en: "2026-12-01",
+      accion: { tipo: "mover", sku: "1", talle: "M", hasta: "Palermo", cantidad: 4 },
+      calculo: { enLocal: 0 } }],
+    { cortes: [], stock: [{ sku: "1", talle: "M", local: "Palermo", cantidad: 4 }], hoy: "2026-12-07" });
+  assert.deepEqual(r.cumplidas.map(c => c.id), [2]);
+});
+
+test("sin dato de cortes no se marca nada incumplido: no saber no es lo mismo que no pasó", () => {
+  const r = verificarOrdenes([orden({ resuelta_en: "2026-11-01" })],
+    { cortes: null, stock: [], hoy: "2026-12-07", diasDeGracia: 10 });
+  assert.deepEqual(r.incumplidas, [], "sin fuente de verdad, callarse");
+  assert.deepEqual(r.cumplidas, []);
+});
+
+// Una propuesta de red no tiene local de destino: el problema es que no queda en
+// NINGÚN local, así que la orden a central es "mandá a la red". Con `hasta` en
+// null, buscar el stock de un local llamado null da siempre 0 y la orden se
+// marcaría incumplida a los diez días aunque central haya repuesto de verdad.
+test("una orden de red se cumple cuando reapareció stock en cualquier local", () => {
+  const red = { id: 3, resuelta_en: "2026-12-01",
+    accion: { tipo: "enviar", sku: "50200", talle: "2", hasta: null, cantidad: 22 },
+    calculo: { enRed: 0, enLocal: 0, local: null } };
+  const r = verificarOrdenes([red], {
+    cortes: [], hoy: "2026-12-07",
+    stock: [{ sku: "50200", talle: "2", local: "Dot", cantidad: 9 }],
+  });
+  assert.deepEqual(r.cumplidas.map(c => c.id), [3]);
+});
+
+test("una orden de red sigue incumplida si el stock reapareció en otro producto", () => {
+  const red = { id: 3, resuelta_en: "2026-11-01",
+    accion: { tipo: "enviar", sku: "50200", talle: "2", hasta: null, cantidad: 22 },
+    calculo: { enRed: 0, enLocal: 0, local: null } };
+  const r = verificarOrdenes([red], {
+    cortes: [], hoy: "2026-12-07", diasDeGracia: 10,
+    stock: [{ sku: "99999", talle: "2", local: "Dot", cantidad: 9 }],
+  });
+  assert.deepEqual(r.incumplidas.map(c => c.id), [3]);
+});
