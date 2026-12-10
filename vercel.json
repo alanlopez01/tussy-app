@@ -23,6 +23,10 @@
       "destination": "/api/meli?action=refrescar"
     },
     {
+      "source": "/api/cron/oficina",
+      "destination": "/api/oficina?action=cron"
+    },
+    {
       "source": "/((?!api|assets|sw\\.js|manifest\\.json|logo\\.png).*)",
       "destination": "/index.html"
     }
@@ -30,6 +34,9 @@
   "functions": {
     "api/metricas.js": {
       "maxDuration": 800
+    },
+    "api/oficina.js": {
+      "maxDuration": 60
     }
   },
   "crons": [
@@ -48,6 +55,10 @@
     {
       "path": "/api/cron/meli-token",
       "schedule": "0 */4 * * *"
+    },
+    {
+      "path": "/api/cron/oficina",
+      "schedule": "30 9 * * *"
     }
   ]
 }
