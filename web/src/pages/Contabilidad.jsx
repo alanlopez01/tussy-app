@@ -205,6 +205,8 @@ function Frescura({ ultimo }) {
   );
 }
 
+const aDMY = iso => String(iso || "").split("-").reverse().join("/");
+
 function Uploader({ titulo, descripcion, onFile, estado, ultimo }) {
   const inputCls = "block w-full text-[12px] text-ink-2 file:mr-3 file:rounded-md file:border-0 file:bg-negro file:text-white file:px-3.5 file:py-2 file:text-[12px] file:font-semibold file:cursor-pointer";
   return (
@@ -216,9 +218,32 @@ function Uploader({ titulo, descripcion, onFile, estado, ultimo }) {
       {estado.estado === "procesando" && <Spinner texto="Procesando…" />}
       {estado.estado === "error" && <p className="text-[12px] text-bad font-medium mt-3">{estado.error}</p>}
       {estado.estado === "ok" && (
-        <p className="text-[12px] text-ok font-semibold mt-3">
-          ✓ {estado.resultado.nuevas} nuevas de {estado.resultado.recibidas} filas (las repetidas no duplican)
-        </p>
+        <>
+          <p className="text-[12px] text-ok font-semibold mt-3">
+            ✓ {estado.resultado.nuevas} nuevas de {estado.resultado.recibidas} filas (las repetidas no duplican)
+          </p>
+          {estado.resultado.saldo && (
+            <p className="text-[12px] text-ink-2 mt-1.5 tabular-nums">
+              Saldo al {aDMY(estado.resultado.saldo.fecha)}: <b className="text-ink">{fmtPesos(estado.resultado.saldo.saldo)}</b>
+            </p>
+          )}
+          {/* El saldo guardado es el del último imputado: lo pendiente todavía
+              no salió de la cuenta, así que se avisa en vez de descontarse. */}
+          {estado.resultado.pendientes?.length > 0 && (
+            <div className="text-[12px] text-warn mt-1.5">
+              <p className="font-medium">
+                Queda{estado.resultado.pendientes.length > 1 ? "n" : ""} por debitarse{" "}
+                <span className="tabular-nums">{fmtPesos(estado.resultado.pendientes.reduce((a, p) => a + p.monto, 0))}</span>:
+                no está descontado del saldo ni cargado como movimiento.
+              </p>
+              <ul className="mt-0.5 ml-3.5 list-disc">
+                {estado.resultado.pendientes.map((p, i) => (
+                  <li key={i} className="tabular-nums">{aDMY(p.fecha)} · {p.descripcion} · {fmtPesos(p.monto)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </Card>
   );
